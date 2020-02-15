@@ -42,7 +42,6 @@ import android.se.omapi.ISecureElementReader;
 import android.se.omapi.ISecureElementSession;
 import android.se.omapi.SEService;
 import android.util.Log;
-import android.util.StatsLog;
 
 import com.android.se.SecureElementService.SecureElementSession;
 import com.android.se.internal.ByteArrayConverter;
@@ -77,6 +76,7 @@ public class Terminal {
     private static final int EVENT_GET_HAL = 1;
 
     private ISecureElement mSEHal;
+    private android.hardware.secure_element.V1_2.ISecureElement mSEHal12;
 
     /** For each Terminal there will be one AccessController object. */
     private AccessControlEnforcer mAccessControlEnforcer;
@@ -111,9 +111,9 @@ public class Terminal {
                 if (mAccessControlEnforcer != null) {
                     mAccessControlEnforcer.reset();
                 }
-                StatsLog.write(
-                        StatsLog.SE_STATE_CHANGED,
-                        StatsLog.SE_STATE_CHANGED__STATE__DISCONNECTED,
+                SecureElementStatsLog.write(
+                        SecureElementStatsLog.SE_STATE_CHANGED,
+                        SecureElementStatsLog.SE_STATE_CHANGED__STATE__DISCONNECTED,
                         reason,
                         mName);
             } else {
@@ -128,9 +128,9 @@ public class Terminal {
                     // ignore
                 }
                 mDefaultApplicationSelectedOnBasicChannel = true;
-                StatsLog.write(
-                        StatsLog.SE_STATE_CHANGED,
-                        StatsLog.SE_STATE_CHANGED__STATE__CONNECTED,
+                SecureElementStatsLog.write(
+                        SecureElementStatsLog.SE_STATE_CHANGED,
+                        SecureElementStatsLog.SE_STATE_CHANGED__STATE__CONNECTED,
                         reason,
                         mName);
             }
@@ -141,9 +141,9 @@ public class Terminal {
         @Override
         public void serviceDied(long cookie) {
             Log.e(mTag, mName + " died");
-            StatsLog.write(
-                    StatsLog.SE_STATE_CHANGED,
-                    StatsLog.SE_STATE_CHANGED__STATE__HALCRASH,
+            SecureElementStatsLog.write(
+                    SecureElementStatsLog.SE_STATE_CHANGED,
+                    SecureElementStatsLog.SE_STATE_CHANGED__STATE__HALCRASH,
                     "HALCRASH",
                     mName);
             synchronized (mLock) {
@@ -191,34 +191,42 @@ public class Terminal {
      * @throws RemoteException if there is a failure communicating with the remote
      */
     public void initialize(boolean retryOnFail) throws NoSuchElementException, RemoteException {
+        android.hardware.secure_element.V1_1.ISecureElement mSEHal11 = null;
         synchronized (mLock) {
-            android.hardware.secure_element.V1_1.ISecureElement seHal11 = null;
             try {
-                seHal11 =
-                        android.hardware.secure_element.V1_1.ISecureElement.getService(mName,
+                mSEHal = mSEHal11 = mSEHal12 =
+                        android.hardware.secure_element.V1_2.ISecureElement.getService(mName,
                                                                                        retryOnFail);
             } catch (Exception e) {
-                Log.d(mTag, "SE Hal V1.1 is not supported");
+                Log.d(mTag, "SE Hal V1.2 is not supported");
             }
+            if (mSEHal12 == null) {
+                try {
+                    mSEHal = mSEHal11 =
+                            android.hardware.secure_element.V1_1.ISecureElement.getService(mName,
+                                    retryOnFail);
+                } catch (Exception e) {
+                    Log.d(mTag, "SE Hal V1.1 is not supported");
+                }
 
-            if (seHal11 == null) {
-                mSEHal = ISecureElement.getService(mName, retryOnFail);
-                if (mSEHal == null) {
-                    throw new NoSuchElementException("No HAL is provided for " + mName);
+                if (mSEHal11 == null) {
+                    mSEHal = ISecureElement.getService(mName, retryOnFail);
+                    if (mSEHal == null) {
+                        throw new NoSuchElementException("No HAL is provided for " + mName);
+                    }
                 }
             }
-            if (seHal11 != null) {
-                mSEHal = seHal11;
-                seHal11.init_1_1(mHalCallback11);
+            if (mSEHal11 != null || mSEHal12 != null) {
+                mSEHal11.init_1_1(mHalCallback11);
             } else {
                 mSEHal.init(mHalCallback);
             }
             mSEHal.linkToDeath(mDeathRecipient, 0);
         }
         Log.i(mTag, mName + " was initialized");
-        StatsLog.write(
-                StatsLog.SE_STATE_CHANGED,
-                StatsLog.SE_STATE_CHANGED__STATE__INITIALIZED,
+        SecureElementStatsLog.write(
+                SecureElementStatsLog.SE_STATE_CHANGED,
+                SecureElementStatsLog.SE_STATE_CHANGED__STATE__INITIALIZED,
                 "INIT",
                 mName);
     }
@@ -392,9 +400,9 @@ public class Terminal {
         ChannelAccess channelAccess = null;
         if (packageName != null) {
             Log.w(mTag, "Enable access control on basic channel for " + packageName);
-            StatsLog.write(
-                    StatsLog.SE_OMAPI_REPORTED,
-                    StatsLog.SE_OMAPI_REPORTED__OPERATION__OPEN_CHANNEL,
+            SecureElementStatsLog.write(
+                    SecureElementStatsLog.SE_OMAPI_REPORTED,
+                    SecureElementStatsLog.SE_OMAPI_REPORTED__OPERATION__OPEN_CHANNEL,
                     mName,
                     packageName);
             try {
@@ -479,9 +487,9 @@ public class Terminal {
         ChannelAccess channelAccess = null;
         if (packageName != null) {
             Log.w(mTag, "Enable access control on logical channel for " + packageName);
-            StatsLog.write(
-                    StatsLog.SE_OMAPI_REPORTED,
-                    StatsLog.SE_OMAPI_REPORTED__OPERATION__OPEN_CHANNEL,
+            SecureElementStatsLog.write(
+                    SecureElementStatsLog.SE_OMAPI_REPORTED,
+                    SecureElementStatsLog.SE_OMAPI_REPORTED__OPERATION__OPEN_CHANNEL,
                     mName,
                     packageName);
             try {
@@ -661,6 +669,31 @@ public class Terminal {
             Log.e(mTag, "Error in isSecureElementPresent() " + e);
             return false;
         }
+    }
+
+    /**
+     * Reset the Secure Element. Return true if success, false otherwise.
+     */
+    public boolean reset() {
+        if (mSEHal12 == null) {
+            return false;
+        }
+        mContext.enforceCallingOrSelfPermission(
+                android.Manifest.permission.SECURE_ELEMENT_PRIVILEGED,
+                "Need SECURE_ELEMENT_PRIVILEGED permission");
+
+        try {
+            byte status = mSEHal12.reset();
+            // Successfully trigger reset. HAL service should send onStateChange
+            // after secure element reset and initialization process complete
+            if (status == SecureElementStatus.SUCCESS) {
+                return true;
+            }
+            Log.e(mTag, "Error reseting terminal " + mName);
+        } catch (RemoteException e) {
+            Log.e(mTag, "Exception in reset()" + e);
+        }
+        return false;
     }
 
     /**
@@ -873,6 +906,11 @@ public class Terminal {
 
         Terminal getTerminal() {
             return Terminal.this;
+        }
+
+        @Override
+        public boolean reset() {
+            return Terminal.this.reset();
         }
     }
 }
