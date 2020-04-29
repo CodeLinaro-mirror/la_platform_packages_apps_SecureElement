@@ -81,8 +81,8 @@ public class Terminal {
     /** For each Terminal there will be one AccessController object. */
     private AccessControlEnforcer mAccessControlEnforcer;
 
-    private static final String SECURE_ELEMENT_PRIVILEGED_PERMISSION =
-            "android.permission.SECURE_ELEMENT_PRIVILEGED";
+    private static final String SECURE_ELEMENT_PRIVILEGED_OPERATION_PERMISSION =
+            "android.permission.SECURE_ELEMENT_PRIVILEGED_OPERATION";
 
     private ISecureElementHalCallback.Stub mHalCallback = new ISecureElementHalCallback.Stub() {
         @Override
@@ -679,8 +679,8 @@ public class Terminal {
             return false;
         }
         mContext.enforceCallingOrSelfPermission(
-                android.Manifest.permission.SECURE_ELEMENT_PRIVILEGED,
-                "Need SECURE_ELEMENT_PRIVILEGED permission");
+                android.Manifest.permission.SECURE_ELEMENT_PRIVILEGED_OPERATION,
+                "Need SECURE_ELEMENT_PRIVILEGED_OPERATION permission");
 
         try {
             byte status = mSEHal12.reset();
@@ -702,12 +702,14 @@ public class Terminal {
     private ChannelAccess setUpChannelAccess(byte[] aid, String packageName, int pid)
             throws IOException, MissingResourceException {
         boolean checkRefreshTag = true;
+        if (isPrivilegedApplication(packageName)) {
+            return ChannelAccess.getPrivilegeAccess(packageName, pid);
+        }
         // Attempt to initialize the access control enforcer if it failed
         // due to a kind of temporary failure or no rule was found in the previous attempt.
         // For privilege access, do not attempt to initialize the access control enforcer
         // if no rule was found in the previous attempt.
-        if (mAccessControlEnforcer == null || (!isPrivilegedApplication(packageName)
-                && mAccessControlEnforcer.isNoRuleFound())) {
+        if (mAccessControlEnforcer == null || mAccessControlEnforcer.isNoRuleFound()) {
             initializeAccessControl();
             // Just finished to initialize the access control enforcer.
             // It is too much to check the refresh tag in this case.
@@ -715,9 +717,7 @@ public class Terminal {
         }
         mAccessControlEnforcer.setPackageManager(mContext.getPackageManager());
 
-        if (isPrivilegedApplication(packageName)) {
-            return ChannelAccess.getPrivilegeAccess(packageName, pid);
-        } else if (getName().startsWith(SecureElementService.UICC_TERMINAL)
+        if (getName().startsWith(SecureElementService.UICC_TERMINAL)
                 && isCarrierPrivilegeApplication(packageName)) {
             return ChannelAccess.getCarrierPrivilegeAccess(packageName, pid);
         }
@@ -765,7 +765,7 @@ public class Terminal {
     private boolean isPrivilegedApplication(String packageName) {
         PackageManager pm = mContext.getPackageManager();
         if (pm != null) {
-            return (pm.checkPermission(SECURE_ELEMENT_PRIVILEGED_PERMISSION,
+            return (pm.checkPermission(SECURE_ELEMENT_PRIVILEGED_OPERATION_PERMISSION,
                     packageName) == PackageManager.PERMISSION_GRANTED);
         }
         return false;
