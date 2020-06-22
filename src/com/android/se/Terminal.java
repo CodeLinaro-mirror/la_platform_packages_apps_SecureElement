@@ -51,6 +51,7 @@ import com.android.se.security.ChannelAccess;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -83,6 +84,26 @@ public class Terminal {
 
     private static final String SECURE_ELEMENT_PRIVILEGED_OPERATION_PERMISSION =
             "android.permission.SECURE_ELEMENT_PRIVILEGED_OPERATION";
+
+    public static final byte[] ISD_R_AID =
+            new byte[]{
+                    (byte) 0xA0,
+                    (byte) 0x00,
+                    (byte) 0x00,
+                    (byte) 0x05,
+                    (byte) 0x59,
+                    (byte) 0x10,
+                    (byte) 0x10,
+                    (byte) 0xFF,
+                    (byte) 0xFF,
+                    (byte) 0xFF,
+                    (byte) 0xFF,
+                    (byte) 0x89,
+                    (byte) 0x00,
+                    (byte) 0x00,
+                    (byte) 0x01,
+                    (byte) 0x00,
+            };
 
     private ISecureElementHalCallback.Stub mHalCallback = new ISecureElementHalCallback.Stub() {
         @Override
@@ -406,7 +427,9 @@ public class Terminal {
                     mName,
                     packageName);
             try {
-                channelAccess = setUpChannelAccess(aid, packageName, pid);
+                // For application without privilege permission or carrier privilege,
+                // openBasicChannel with UICC terminals should be rejected.
+                channelAccess = setUpChannelAccess(aid, packageName, pid, true);
             } catch (MissingResourceException e) {
                 return null;
             }
@@ -493,8 +516,8 @@ public class Terminal {
                     mName,
                     packageName);
             try {
-                channelAccess = setUpChannelAccess(aid, packageName, pid);
-            } catch (MissingResourceException e) {
+                channelAccess = setUpChannelAccess(aid, packageName, pid, false);
+            } catch (MissingResourceException | UnsupportedOperationException e) {
                 return null;
             }
         }
@@ -699,8 +722,8 @@ public class Terminal {
     /**
      * Initialize the Access Control and set up the channel access.
      */
-    private ChannelAccess setUpChannelAccess(byte[] aid, String packageName, int pid)
-            throws IOException, MissingResourceException {
+    private ChannelAccess setUpChannelAccess(byte[] aid, String packageName, int pid,
+            boolean isBasicChannel) throws IOException, MissingResourceException {
         boolean checkRefreshTag = true;
         if (isPrivilegedApplication(packageName)) {
             return ChannelAccess.getPrivilegeAccess(packageName, pid);
@@ -717,9 +740,32 @@ public class Terminal {
         }
         mAccessControlEnforcer.setPackageManager(mContext.getPackageManager());
 
+        // Check carrier privilege when AID is not ISD-R
         if (getName().startsWith(SecureElementService.UICC_TERMINAL)
-                && isCarrierPrivilegeApplication(packageName)) {
-            return ChannelAccess.getCarrierPrivilegeAccess(packageName, pid);
+                && !Arrays.equals(aid, ISD_R_AID)) {
+            try {
+                PackageManager pm = mContext.getPackageManager();
+                if (pm != null) {
+                    PackageInfo pkgInfo =
+                            pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES);
+                    // Do not check the refresh tag for carrier privilege
+                    if (mAccessControlEnforcer.checkCarrierPrivilege(pkgInfo, false)) {
+                        Log.i(mTag, "setUp PrivilegeAccess for CarrierPrivilegeApplication. ");
+                        return ChannelAccess.getCarrierPrivilegeAccess(packageName, pid);
+                    }
+                }
+            } catch (NameNotFoundException ne) {
+                Log.e(mTag, "checkCarrierPrivilege(): packageInfo is not found. ");
+            } catch (Exception e) {
+                Log.e(mTag, "checkCarrierPrivilege() Exception: " + e.getMessage());
+            }
+            if (isBasicChannel) {
+                throw new MissingResourceException("openBasicChannel is not allowed.", "", "");
+            } else if (aid == null) {
+                // openLogicalChannel with null aid is only allowed for privilege applications
+                throw new UnsupportedOperationException(
+                        "null aid is not accepted in UICC terminal.");
+            }
         }
 
         synchronized (mLock) {
@@ -777,20 +823,6 @@ public class Terminal {
 
     public Context getContext() {
         return mContext;
-    }
-
-    /**
-     * Checks if Carrier Privilege exists for the given package
-     */
-    private boolean isCarrierPrivilegeApplication(String packageName) {
-        try {
-            PackageManager pm = mContext.getPackageManager();
-            if (pm != null) {
-                PackageInfo pkgInfo = pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES);
-                return checkCarrierPrivilegeRules(pkgInfo);
-            }
-        } catch (NameNotFoundException ne) { }
-        return false;
     }
 
     /**
