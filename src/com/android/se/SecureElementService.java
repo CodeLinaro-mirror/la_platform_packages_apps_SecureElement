@@ -42,7 +42,7 @@ import android.se.omapi.ISecureElementSession;
 import android.se.omapi.SEService;
 import android.telephony.TelephonyManager;
 import android.util.Log;
-
+import android.os.SystemProperties;
 import com.android.se.Terminal.SecureElementReader;
 import com.android.se.internal.ByteArrayConverter;
 
@@ -203,7 +203,9 @@ public final class SecureElementService extends Service {
     private void createTerminals() {
         // Check for all SE HAL implementations
         addTerminals(ESE_TERMINAL);
-        addTerminals(UICC_TERMINAL);
+        if (!SystemProperties.getBoolean("ro.radio.noril", false)) {
+            addTerminals(UICC_TERMINAL);
+       }
     }
 
     private void refreshUiccTerminals(int activeSimCount) {
