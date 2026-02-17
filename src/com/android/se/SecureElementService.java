@@ -283,9 +283,7 @@ public final class SecureElementService extends Service {
     private void createTerminals() {
         // Check for all SE HAL implementations
         addTerminals(ESE_TERMINAL);
-        if (!SystemProperties.getBoolean("ro.radio.noril", false)) {
-            addTerminals(UICC_TERMINAL);
-       }
+        addTerminals(UICC_TERMINAL);
     }
 
     private void refreshUiccTerminals(int activeSimCount) {
