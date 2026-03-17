@@ -37,6 +37,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HwBinder;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.Message;
 import android.os.RemoteException;
 import android.os.ServiceManager;
@@ -230,7 +231,9 @@ public class Terminal {
 
     private SecureElementDeathRecipient mDeathRecipient = new SecureElementDeathRecipient();
 
-    private Handler mHandler = new Handler() {
+    // Tether the Handler to the Main Looper to allow Terminal objects to be
+    // safely instantiated in background threads without crashing.
+    private Handler mHandler = new Handler(Looper.getMainLooper()) {
         @Override
         public void handleMessage(Message message) {
             switch (message.what) {
