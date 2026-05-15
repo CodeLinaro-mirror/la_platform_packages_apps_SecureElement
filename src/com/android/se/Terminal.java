@@ -63,6 +63,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.MissingResourceException;
 import java.util.NoSuchElementException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Each Terminal represents a Secure Element.
@@ -84,7 +85,8 @@ public class Terminal {
     private static final int EVENT_NOTIFY_STATE_CHANGE = 2;
 
     private final int mMaxGetHalRetryCount = 5;
-    private int mGetHalRetryCount = 0;
+    private volatile int mGetHalRetryCount = 0;
+    private final AtomicBoolean mIsInitializing = new AtomicBoolean(false);
 
     private ISecureElement mSEHal;
     private android.hardware.secure_element.V1_2.ISecureElement mSEHal12;
@@ -238,22 +240,36 @@ public class Terminal {
         public void handleMessage(Message message) {
             switch (message.what) {
                 case EVENT_GET_HAL:
-                    try {
-                        if (mName.startsWith(SecureElementService.ESE_TERMINAL)) {
-                            initialize(true);
-                        } else {
-                            initialize(false);
-                        }
-                    } catch (Exception e) {
-                        Log.e(mTag, mName + " could not be initialized again");
-                        if (mGetHalRetryCount < mMaxGetHalRetryCount) {
-                            mGetHalRetryCount++;
-                            sendMessageDelayed(obtainMessage(EVENT_GET_HAL, 0),
-                                    GET_SERVICE_DELAY_MILLIS);
-                        } else {
-                            Log.e(mTag, mName + " reach maximum retry count");
-                        }
+                    // Atomically check and acquire the lock. Skip spawning thread if already
+                    // running.
+                    if (!mIsInitializing.compareAndSet(false, true)) {
+                        Log.w(mTag, mName + " initialization already in progress. "
+                                + "Skipping duplicate request.");
+                        break;
                     }
+
+                    new Thread(() -> {
+                        try {
+                            if (mName.startsWith(SecureElementService.ESE_TERMINAL)) {
+                                initialize(true);
+                            } else {
+                                initialize(false);
+                            }
+                        } catch (Exception e) {
+                            Log.e(mTag, mName + " could not be initialized again");
+                            if (mGetHalRetryCount < mMaxGetHalRetryCount) {
+                                mGetHalRetryCount++;
+                                sendMessageDelayed(obtainMessage(EVENT_GET_HAL, 0),
+                                        GET_SERVICE_DELAY_MILLIS);
+                            } else {
+                                Log.e(mTag, mName + " reach maximum retry count");
+                            }
+                        } finally {
+                            // Guaranteed to release the lock when the background
+                            // execution completes
+                            mIsInitializing.set(false);
+                        }
+                    }, "SE-GetHal-Thread").start();
                     break;
                 case EVENT_NOTIFY_STATE_CHANGE:
                     sendStateChangedBroadcast((boolean) message.obj);
