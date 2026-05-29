@@ -18,15 +18,25 @@ package com.android.se;
 
 import android.app.Application;
 import android.content.Intent;
+import android.util.Log;
 
 /**
  * Starts the SecureElementService.
  */
 public class SEApplication extends Application {
+    private static final String TAG = "SEApplication";
+
     @Override
     public void onCreate() {
         super.onCreate();
-        Intent serviceIntent = new Intent(getApplicationContext(), SecureElementService.class);
-        startService(serviceIntent);
+        new Thread(() -> {
+            try {
+                Intent serviceIntent = new Intent(
+                        getApplicationContext(), SecureElementService.class);
+                startService(serviceIntent);
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to start SecureElementService", e);
+            }
+        }, "SE-StartService-Thread").start();
     }
 }
