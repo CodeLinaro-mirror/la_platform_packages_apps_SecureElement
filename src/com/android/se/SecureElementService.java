@@ -35,7 +35,6 @@ import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.os.ServiceSpecificException;
 import android.os.UserHandle;
-import android.os.SystemProperties;
 import android.se.omapi.ISecureElementChannel;
 import android.se.omapi.ISecureElementListener;
 import android.se.omapi.ISecureElementReader;
@@ -214,29 +213,9 @@ public final class SecureElementService extends Service {
         }
     }
 
-    // Evaluates whether the legacy Java backend is selected by the runtime
-    // switchboard configuration (persist.sys.secure_element.backend).
-    // Returns true if Java Mode is active (default), false if Rust Mode is active.
-    private boolean isJavaBackendEnabled() {
-        String default_backend = BuildConfig.DEFAULT_TO_JAVA ? "java" : "rust";
-        String backend = SystemProperties.get("persist.sys.secure_element.backend");
-        if (backend == null || backend.isEmpty()) {
-            backend = default_backend;
-        }
-        boolean is_java_enabled = backend.equals("java");
-        Log.i(mTag, "Active secure element backend configuration: '"
-                + backend + "' (is_java_enabled: " + is_java_enabled + ")");
-        return is_java_enabled;
-    }
-
     @Override
     public IBinder onBind(Intent intent) {
         Log.i(mTag, Thread.currentThread().getName() + " onBind");
-        if (!isJavaBackendEnabled()) {
-            Log.w(mTag, "System is in Rust mode! "
-                    + "Rejecting incoming Java Intent bind request!");
-            return null;
-        }
         if (ISecureElementService.class.getName().equals(intent.getAction())) {
             return mSecureElementServiceBinder;
         }
@@ -246,11 +225,6 @@ public final class SecureElementService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        if (!isJavaBackendEnabled()) {
-            Log.w(mTag, "System is in Rust mode! "
-                    + "Java SecureElementService is exiting/dormant by itself!");
-            return;
-        }
         initialize();
 
         new Thread(() -> {
