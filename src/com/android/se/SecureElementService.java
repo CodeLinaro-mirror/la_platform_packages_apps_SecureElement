@@ -77,6 +77,12 @@ public final class SecureElementService extends Service {
     private final CountDownLatch mInitLatch = new CountDownLatch(1);
 
     private class SecureElementServiceBinder extends ISecureElementService.Stub {
+        SecureElementServiceBinder(boolean forceSystemStability) {
+            super();
+            if (forceSystemStability) {
+                forceDowngradeToSystemStability();
+            }
+        }
 
         @Override
         public String[] getReaders() throws RemoteException {
@@ -180,10 +186,10 @@ public final class SecureElementService extends Service {
     }
 
     private final ISecureElementService.Stub mSecureElementServiceBinder =
-            new SecureElementServiceBinder();
+            new SecureElementServiceBinder(true);
 
     private final ISecureElementService.Stub mSecureElementServiceBinderVntf =
-            new SecureElementServiceBinder();
+            new SecureElementServiceBinder(false);
 
     public SecureElementService() {
         super();
@@ -239,10 +245,6 @@ public final class SecureElementService extends Service {
                     }
                 }
 
-                // Since ISecureElementService is marked with VINTF stability
-                // to use this same interface within the system partition, will use
-                // forceDowngradeToSystemStability and register it.
-                mSecureElementServiceBinder.forceDowngradeToSystemStability();
                 ServiceManager.addService(Context.SECURE_ELEMENT_SERVICE,
                         mSecureElementServiceBinder);
                 Log.i(mTag, "SecureElementService is registered");
