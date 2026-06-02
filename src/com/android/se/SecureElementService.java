@@ -239,7 +239,8 @@ public final class SecureElementService extends Service {
 
                 // Add vendor stable service only if it is configured for the system user.
                 if (UserHandle.myUserId() == UserHandle.USER_SYSTEM) {
-                    if (getResources().getBoolean(R.bool.secure_element_vintf_enabled)) {
+                    if (getResources().getBoolean(R.bool.secure_element_vintf_enabled)
+                            || ServiceManager.isDeclared(VSTABLE_SECURE_ELEMENT_SERVICE)) {
                         ServiceManager.addService(VSTABLE_SECURE_ELEMENT_SERVICE,
                                 mSecureElementServiceBinderVntf);
                     }
