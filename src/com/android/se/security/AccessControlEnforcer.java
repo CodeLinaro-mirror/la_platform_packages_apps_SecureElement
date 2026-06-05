@@ -172,8 +172,7 @@ public class AccessControlEnforcer {
                     mUseArf = false;
                     mFullAccess = false;
                     status = false;
-                    Log.i(mTag, "Problem accessing ARA, Access DENIED "
-                            + e.getLocalizedMessage());
+                    Log.i(mTag, "Problem accessing ARA, Access DENIED " + e.getLocalizedMessage());
                 }
             }
         }
@@ -243,8 +242,14 @@ public class AccessControlEnforcer {
             reason = "Unspecified";
         }
         if (DEBUG) {
-            Log.i(mTag, "checkCommand() : Access = " + ca.getAccess() + " APDU Access = "
-                    + ca.getApduAccess() + " Reason = " + reason);
+            Log.i(
+                    mTag,
+                    "checkCommand() : Access = "
+                            + ca.getAccess()
+                            + " APDU Access = "
+                            + ca.getApduAccess()
+                            + " Reason = "
+                            + reason);
         }
         if (ca.getAccess() != ACCESS.ALLOWED) {
             throw new AccessControlException(mTag + reason);
@@ -252,16 +257,14 @@ public class AccessControlEnforcer {
         if (ca.isUseApduFilter()) {
             ApduFilter[] accessConditions = ca.getApduFilter();
             if (accessConditions == null || accessConditions.length == 0) {
-                throw new AccessControlException(mTag + "Access Rule not available:"
-                        + reason);
+                throw new AccessControlException(mTag + "Access Rule not available:" + reason);
             }
             for (ApduFilter ac : accessConditions) {
                 if (CommandApdu.compareHeaders(command, ac.getMask(), ac.getApdu())) {
                     return;
                 }
             }
-            throw new AccessControlException(mTag + "Access Rule does not match: "
-                    + reason);
+            throw new AccessControlException(mTag + "Access Rule does not match: " + reason);
         }
         if (ca.getApduAccess() == ChannelAccess.ACCESS.ALLOWED) {
             return;
@@ -271,8 +274,9 @@ public class AccessControlEnforcer {
     }
 
     /** Sets up the Channel Access for the given Package */
-    public ChannelAccess setUpChannelAccess(byte[] aid, String packageName, byte[] uuid,
-            boolean checkRefreshTag) throws IOException, MissingResourceException {
+    public ChannelAccess setUpChannelAccess(
+            byte[] aid, List<byte[]> appCertHashes, String packageName, boolean checkRefreshTag)
+            throws IOException, MissingResourceException {
         ChannelAccess channelAccess = null;
         // check result of channel access during initialization procedure
         if (mInitialChannelAccess.getAccess() == ChannelAccess.ACCESS.DENIED) {
@@ -281,11 +285,11 @@ public class AccessControlEnforcer {
         }
         // this is the new GP Access Control Enforcer implementation
         if (mUseAra || mUseArf) {
-            channelAccess = internal_setUpChannelAccess(aid, packageName, uuid,
-                    checkRefreshTag);
+            channelAccess = internal_setUpChannelAccess(aid, appCertHashes, checkRefreshTag);
         }
-        if (channelAccess == null || (channelAccess.getApduAccess() != ChannelAccess.ACCESS.ALLOWED
-                && !channelAccess.isUseApduFilter())) {
+        if (channelAccess == null
+                || (channelAccess.getApduAccess() != ChannelAccess.ACCESS.ALLOWED
+                        && !channelAccess.isUseApduFilter())) {
             if (mFullAccess) {
                 // if full access is set then we reuse the initial channel access,
                 // since we got so far it allows everything with a descriptive reason.
@@ -298,24 +302,10 @@ public class AccessControlEnforcer {
         return channelAccess.clone();
     }
 
-    private synchronized ChannelAccess internal_setUpChannelAccess(byte[] aid,
-            String packageName, byte[] uuid, boolean checkRefreshTag) throws IOException,
-            MissingResourceException {
-        if (uuid == null && (packageName == null || packageName.isEmpty())) {
-            throw new AccessControlException("package names must be specified");
-        }
+    private synchronized ChannelAccess internal_setUpChannelAccess(
+            byte[] aid, List<byte[]> appCertHashes, boolean checkRefreshTag)
+            throws IOException, MissingResourceException {
         try {
-            // estimate SHA-1 and SHA-256 hash values of the device application's certificate.
-            List<byte[]> appCertHashes = null;
-            if (packageName != null) {
-                appCertHashes = getAppCertHashes(packageName);
-            } else {
-                if (uuid != null) {
-                    appCertHashes = new ArrayList<byte[]>();
-                    appCertHashes.add(uuid);
-                }
-            }
-
             // APP certificates must be available => otherwise Exception
             if (appCertHashes == null || appCertHashes.size() == 0) {
                 throw new AccessControlException(
@@ -333,13 +323,14 @@ public class AccessControlEnforcer {
     }
 
     /** Fetches the Access Rules for the given application and AID pair */
-    public ChannelAccess getAccessRule(
-            byte[] aid, List<byte []> appCertHashes)
+    public ChannelAccess getAccessRule(byte[] aid, List<byte[]> appCertHashes)
             throws AccessControlException {
         if (DEBUG) {
             for (byte[] appCertHash : appCertHashes) {
-                Log.i(mTag, "getAccessRule() appCert = "
-                        + ByteArrayConverter.byteArrayToHexString(appCertHash));
+                Log.i(
+                        mTag,
+                        "getAccessRule() appCert = "
+                                + ByteArrayConverter.byteArrayToHexString(appCertHash));
             }
         }
         ChannelAccess channelAccess = null;
@@ -359,18 +350,17 @@ public class AccessControlEnforcer {
         return channelAccess;
     }
 
-    /**
-     * Returns hashes of certificate chain for one package.
-     */
-    private List<byte[]> getAppCertHashes(String packageName)
+    /** Returns hashes of certificate chain for one package. */
+    public List<byte[]> getAppCertHashes(String packageName)
             throws NoSuchAlgorithmException, AccessControlException {
         if (packageName == null || packageName.length() == 0) {
             throw new AccessControlException("Package Name not defined");
         }
         PackageInfo foundPkgInfo;
         try {
-            foundPkgInfo = mPackageManager.getPackageInfo(packageName,
-                    PackageManager.GET_SIGNING_CERTIFICATES);
+            foundPkgInfo =
+                    mPackageManager.getPackageInfo(
+                            packageName, PackageManager.GET_SIGNING_CERTIFICATES);
         } catch (NameNotFoundException ne) {
             throw new AccessControlException("Package does not exist");
         }
@@ -383,9 +373,10 @@ public class AccessControlEnforcer {
             throw new AccessControlException("Hash can not be computed");
         }
         List<byte[]> appCertHashes = new ArrayList<byte[]>();
-        Signature[] signatures = foundPkgInfo.signingInfo.hasMultipleSigners()
-                ? foundPkgInfo.signingInfo.getApkContentsSigners()
-                : foundPkgInfo.signingInfo.getSigningCertificateHistory();
+        Signature[] signatures =
+                foundPkgInfo.signingInfo.hasMultipleSigners()
+                        ? foundPkgInfo.signingInfo.getApkContentsSigners()
+                        : foundPkgInfo.signingInfo.getSigningCertificateHistory();
         if (signatures == null) {
             return appCertHashes;
         }
@@ -398,10 +389,10 @@ public class AccessControlEnforcer {
     }
 
     /** Returns true if the given application is allowed to recieve NFC Events */
-    public synchronized boolean[] isNfcEventAllowed(byte[] aid,
-            String[] packageNames) {
+    public boolean[] isNfcEventAllowed(
+            byte[] aid, String[] packageNames, List<List<byte[]>> allAppCertHashes) {
         if (mUseAra || mUseArf) {
-            return internal_isNfcEventAllowed(aid, packageNames);
+            return internal_isNfcEventAllowed(aid, packageNames, allAppCertHashes);
         } else {
             // if ARA and ARF is not available and
             // - terminal DOES NOT belong to a UICC -> mFullAccess is true
@@ -414,14 +405,12 @@ public class AccessControlEnforcer {
         }
     }
 
-    private synchronized boolean[] internal_isNfcEventAllowed(byte[] aid,
-            String[] packageNames) {
-        int i = 0;
+    private synchronized boolean[] internal_isNfcEventAllowed(
+            byte[] aid, String[] packageNames, List<List<byte[]>> allAppCertHashes) {
         boolean[] nfcEventFlags = new boolean[packageNames.length];
-        for (String packageName : packageNames) {
-            // estimate hash value of the device application's certificate.
+        for (int i = 0; i < packageNames.length; i++) {
             try {
-                List<byte[]> appCertHashes = getAppCertHashes(packageName);
+                List<byte[]> appCertHashes = allAppCertHashes.get(i);
                 // APP certificates must be available => otherwise Exception
                 if (appCertHashes == null || appCertHashes.size() == 0) {
                     nfcEventFlags[i] = false;
@@ -434,7 +423,6 @@ public class AccessControlEnforcer {
                 Log.w(mTag, " Access Rules for NFC: " + e.getLocalizedMessage());
                 nfcEventFlags[i] = false;
             }
-            i++;
         }
         return nfcEventFlags;
     }
@@ -468,7 +456,8 @@ public class AccessControlEnforcer {
     }
 
     /** Returns true if the given package has Carrier Privileges */
-    public synchronized boolean checkCarrierPrivilege(PackageInfo pInfo, boolean checkRefreshTag) {
+    public synchronized boolean checkCarrierPrivilege(
+            PackageInfo pInfo, List<byte[]> appCertHashes, boolean checkRefreshTag) {
         if (!mUseAra && !mUseArf) {
             return false;
         }
@@ -476,15 +465,14 @@ public class AccessControlEnforcer {
             try {
                 updateAccessRuleIfNeed();
             } catch (IOException | MissingResourceException e) {
-                throw new AccessControlException("Access-Control not found in "
-                        + mTerminal.getName());
+                throw new AccessControlException(
+                        "Access-Control not found in " + mTerminal.getName());
             }
         }
         if (!mRulesRead) {
             return false;
         }
         try {
-            List<byte[]> appCertHashes = getAppCertHashes(pInfo.packageName);
             if (appCertHashes == null || appCertHashes.size() == 0) {
                 return false;
             }
@@ -506,8 +494,10 @@ public class AccessControlEnforcer {
             if (getDefaultAccessControlAid() == null) {
                 writer.println("AraInUse: default applet");
             } else {
-                writer.println("AraInUse: " + ByteArrayConverter.byteArrayToHexString(
-                        getDefaultAccessControlAid()));
+                writer.println(
+                        "AraInUse: "
+                                + ByteArrayConverter.byteArrayToHexString(
+                                        getDefaultAccessControlAid()));
             }
         }
         writer.println("mInitialChannelAccess:");
@@ -549,7 +539,11 @@ public class AccessControlEnforcer {
         }
         Log.i(
                 mTag,
-                "Allowed ACE mode: ara=" + mUseAra + " arf=" + mUseArf + " fullaccess="
+                "Allowed ACE mode: ara="
+                        + mUseAra
+                        + " arf="
+                        + mUseArf
+                        + " fullaccess="
                         + mFullAccess);
     }
 }
