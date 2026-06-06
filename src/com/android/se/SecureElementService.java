@@ -44,6 +44,7 @@ import android.se.omapi.SEService;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 
+import com.android.internal.util.DumpUtils;
 import com.android.se.Terminal.SecureElementReader;
 import com.android.se.internal.ByteArrayConverter;
 import com.android.se.security.HalRefDoParser;
@@ -57,6 +58,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Vector;
+import java.util.concurrent.CountDownLatch;
 
 /**
  * Underlying implementation for OMAPI SEService
@@ -72,23 +74,36 @@ public final class SecureElementService extends Service {
     // LinkedHashMap will maintain the order of insertion
     private LinkedHashMap<String, Terminal> mTerminals = new LinkedHashMap<String, Terminal>();
     private int mActiveSimCount = 0;
+    private final CountDownLatch mInitLatch = new CountDownLatch(1);
+
     private class SecureElementServiceBinder extends ISecureElementService.Stub {
+        SecureElementServiceBinder(boolean forceSystemStability) {
+            super();
+            if (forceSystemStability) {
+                forceDowngradeToSystemStability();
+            }
+        }
 
         @Override
         public String[] getReaders() throws RemoteException {
+            waitForInitialization();
             try {
                 // This determines calling process is application/framework
                 String packageName = getPackageNameFromCallingUid(Binder.getCallingUid());
                 Log.d(mTag, "getReaders() for " + packageName);
-                return mTerminals.keySet().toArray(new String[mTerminals.size()]);
+                synchronized (SecureElementService.this) {
+                    return mTerminals.keySet().toArray(new String[mTerminals.size()]);
+                }
             } catch (AccessControlException e) {
                 // since packagename not found, UUID might be used to access
                 // allow only to use eSE readers with UUID based requests
                 Vector<String> eSEReaders = new Vector<String>();
-                for (String reader : mTerminals.keySet()) {
-                    if (reader.startsWith(SecureElementService.ESE_TERMINAL)) {
-                        Log.i(mTag, "Adding Reader: " + reader);
-                        eSEReaders.add(reader);
+                synchronized (SecureElementService.this) {
+                    for (String reader : mTerminals.keySet()) {
+                        if (reader.startsWith(SecureElementService.ESE_TERMINAL)) {
+                            Log.i(mTag, "Adding Reader: " + reader);
+                            eSEReaders.add(reader);
+                        }
                     }
                 }
 
@@ -98,6 +113,7 @@ public final class SecureElementService extends Service {
 
         @Override
         public ISecureElementReader getReader(String reader) throws RemoteException {
+            waitForInitialization();
             Log.d(mTag, "getReader() " + reader);
             Terminal terminal = null;
             try {
@@ -124,6 +140,7 @@ public final class SecureElementService extends Service {
         @Override
         public synchronized boolean[] isNfcEventAllowed(String reader, byte[] aid,
                 String[] packageNames, int userId) throws RemoteException {
+            waitForInitialization();
             if (aid == null || aid.length == 0) {
                 aid = new byte[]{0x00, 0x00, 0x00, 0x00, 0x00};
             }
@@ -148,8 +165,12 @@ public final class SecureElementService extends Service {
 
         @Override
         protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
-            for (Terminal terminal : mTerminals.values()) {
-                terminal.dump(writer);
+            if (!DumpUtils.checkDumpPermission(SecureElementService.this, mTag, writer)) return;
+            waitForInitialization();
+            synchronized (SecureElementService.this) {
+                for (Terminal terminal : mTerminals.values()) {
+                    terminal.dump(writer);
+                }
             }
         }
 
@@ -165,10 +186,10 @@ public final class SecureElementService extends Service {
     }
 
     private final ISecureElementService.Stub mSecureElementServiceBinder =
-            new SecureElementServiceBinder();
+            new SecureElementServiceBinder(true);
 
     private final ISecureElementService.Stub mSecureElementServiceBinderVntf =
-            new SecureElementServiceBinder();
+            new SecureElementServiceBinder(false);
 
     public SecureElementService() {
         super();
@@ -189,11 +210,13 @@ public final class SecureElementService extends Service {
         if (reader.equals("SIM")) {
             reader = "SIM1";
         }
-        Terminal terminal = mTerminals.get(reader);
-        if (terminal == null) {
-            throw new IllegalArgumentException("Reader: " + reader + " doesn't exist");
+        synchronized (SecureElementService.this) {
+            Terminal terminal = mTerminals.get(reader);
+            if (terminal == null) {
+                throw new IllegalArgumentException("Reader: " + reader + " doesn't exist");
+            }
+            return terminal;
         }
-        return terminal;
     }
 
     @Override
@@ -208,23 +231,39 @@ public final class SecureElementService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        Log.i(mTag, Thread.currentThread().getName() + " onCreate");
         initialize();
-        createTerminals();
 
-        // Add vendor stable service only if it is configured for the system user.
-        if (UserHandle.myUserId() == UserHandle.USER_SYSTEM) {
-            if (getResources().getBoolean(R.bool.secure_element_vintf_enabled)) {
-                ServiceManager.addService(VSTABLE_SECURE_ELEMENT_SERVICE,
-                        mSecureElementServiceBinderVntf);
+        new Thread(() -> {
+            try {
+                createTerminals();
+
+                // Add vendor stable service only if it is configured for the system user.
+                if (UserHandle.myUserId() == UserHandle.USER_SYSTEM) {
+                    if (getResources().getBoolean(R.bool.secure_element_vintf_enabled)
+                            || ServiceManager.isDeclared(VSTABLE_SECURE_ELEMENT_SERVICE)) {
+                        ServiceManager.addService(VSTABLE_SECURE_ELEMENT_SERVICE,
+                                mSecureElementServiceBinderVntf);
+                    }
+                }
+
+                ServiceManager.addService(Context.SECURE_ELEMENT_SERVICE,
+                        mSecureElementServiceBinder);
+                Log.i(mTag, "SecureElementService is registered");
+            } catch (Exception e) {
+                Log.e(mTag, "Initialization failed", e);
+            } finally {
+                mInitLatch.countDown();
             }
-        }
+        }, "SE-Init-Thread").start();
+    }
 
-        // Since ISecureElementService is marked with VINTF stability
-        // to use this same interface within the system partition, will use
-        // forceDowngradeToSystemStability and register it.
-        mSecureElementServiceBinder.forceDowngradeToSystemStability();
-        ServiceManager.addService(Context.SECURE_ELEMENT_SERVICE, mSecureElementServiceBinder);
+    private void waitForInitialization() {
+        try {
+            mInitLatch.await();
+        } catch (InterruptedException e) {
+            Log.e(mTag, "Interrupted while waiting for initialization", e);
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**
@@ -244,11 +283,12 @@ public final class SecureElementService extends Service {
     }
 
     private void addTerminals(String terminalName) {
-        int index = 1;
-        String name = null;
-        if (terminalName.startsWith(SecureElementService.UICC_TERMINAL)) {
-            index = mActiveSimCount + 1;
+        int index;
+        synchronized (this) {
+            index = (terminalName.startsWith(UICC_TERMINAL)) ? mActiveSimCount + 1 : 1;
         }
+        String name = null;
+        Log.i(mTag, "addTerminals: " + terminalName + " starting at index " + index);
         try {
             do {
                 name = terminalName + Integer.toString(index);
@@ -257,15 +297,19 @@ public final class SecureElementService extends Service {
                 Log.i(mTag, "Check if terminal " + name + " is available.");
                 // Only retry on fail for the first terminal of each type.
                 terminal.initialize(index == 1);
-                mTerminals.put(name, terminal);
-                if (terminalName.equals(UICC_TERMINAL)) {
-                    mActiveSimCount = index;
+                Log.i(mTag, "Terminal " + name + " initialized successfully.");
+                synchronized (this) {
+                    mTerminals.put(name, terminal);
+                    if (terminalName.equals(UICC_TERMINAL)) {
+                        mActiveSimCount = index;
+                    }
                 }
             } while (++index > 0);
         } catch (NoSuchElementException e) {
-            Log.i(mTag, "No HAL implementation for " + name);
+            Log.i(mTag, "No HAL implementation for " + name + ". Stopping " + terminalName
+                    + " search.");
         } catch (RemoteException | RuntimeException e) {
-            Log.e(mTag, "Error in getService() for " + name);
+            Log.e(mTag, "Error in getService() for " + name, e);
         }
     }
 
@@ -352,7 +396,7 @@ public final class SecureElementService extends Service {
 
         void removeChannel(Channel channel) {
             synchronized (mLock) {
-                if (mChannels != null) {
+                if (mChannels != null && mChannels.contains(channel)) {
                     mChannels.remove(channel);
                 }
             }
@@ -363,7 +407,11 @@ public final class SecureElementService extends Service {
             synchronized (mLock) {
                 while (mChannels.size() > 0) {
                     try {
-                        mChannels.get(0).close();
+                        Channel channel = mChannels.get(0);
+                        channel.close();
+                        if (channel.isClosed() && mChannels.contains(channel)) {
+                            mChannels.remove(channel);
+                        }
                     } catch (Exception ignore) {
                         Log.e(mTag, "SecureElementSession Channel - close Exception "
                                 + ignore.getMessage());
@@ -520,7 +568,10 @@ public final class SecureElementService extends Service {
                         + ". Previous ActiveSimCount:" + mActiveSimCount);
 
                 // Check for any change to UICC SE HAL implementations
-                refreshUiccTerminals(activeSimCount);
+                new Thread(() -> {
+                    waitForInitialization();
+                    refreshUiccTerminals(activeSimCount);
+                }, "SE-MultiSim-Thread").start();
             }
         }
     };

@@ -37,6 +37,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HwBinder;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.Message;
 import android.os.RemoteException;
 import android.os.ServiceManager;
@@ -62,6 +63,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.MissingResourceException;
 import java.util.NoSuchElementException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Each Terminal represents a Secure Element.
@@ -83,7 +85,8 @@ public class Terminal {
     private static final int EVENT_NOTIFY_STATE_CHANGE = 2;
 
     private final int mMaxGetHalRetryCount = 5;
-    private int mGetHalRetryCount = 0;
+    private volatile int mGetHalRetryCount = 0;
+    private final AtomicBoolean mIsInitializing = new AtomicBoolean(false);
 
     private ISecureElement mSEHal;
     private android.hardware.secure_element.V1_2.ISecureElement mSEHal12;
@@ -230,27 +233,43 @@ public class Terminal {
 
     private SecureElementDeathRecipient mDeathRecipient = new SecureElementDeathRecipient();
 
-    private Handler mHandler = new Handler() {
+    // Tether the Handler to the Main Looper to allow Terminal objects to be
+    // safely instantiated in background threads without crashing.
+    private Handler mHandler = new Handler(Looper.getMainLooper()) {
         @Override
         public void handleMessage(Message message) {
             switch (message.what) {
                 case EVENT_GET_HAL:
-                    try {
-                        if (mName.startsWith(SecureElementService.ESE_TERMINAL)) {
-                            initialize(true);
-                        } else {
-                            initialize(false);
-                        }
-                    } catch (Exception e) {
-                        Log.e(mTag, mName + " could not be initialized again");
-                        if (mGetHalRetryCount < mMaxGetHalRetryCount) {
-                            mGetHalRetryCount++;
-                            sendMessageDelayed(obtainMessage(EVENT_GET_HAL, 0),
-                                    GET_SERVICE_DELAY_MILLIS);
-                        } else {
-                            Log.e(mTag, mName + " reach maximum retry count");
-                        }
+                    // Atomically check and acquire the lock. Skip spawning thread if already
+                    // running.
+                    if (!mIsInitializing.compareAndSet(false, true)) {
+                        Log.w(mTag, mName + " initialization already in progress. "
+                                + "Skipping duplicate request.");
+                        break;
                     }
+
+                    new Thread(() -> {
+                        try {
+                            if (mName.startsWith(SecureElementService.ESE_TERMINAL)) {
+                                initialize(true);
+                            } else {
+                                initialize(false);
+                            }
+                        } catch (Exception e) {
+                            Log.e(mTag, mName + " could not be initialized again");
+                            if (mGetHalRetryCount < mMaxGetHalRetryCount) {
+                                mGetHalRetryCount++;
+                                sendMessageDelayed(obtainMessage(EVENT_GET_HAL, 0),
+                                        GET_SERVICE_DELAY_MILLIS);
+                            } else {
+                                Log.e(mTag, mName + " reach maximum retry count");
+                            }
+                        } finally {
+                            // Guaranteed to release the lock when the background
+                            // execution completes
+                            mIsInitializing.set(false);
+                        }
+                    }, "SE-GetHal-Thread").start();
                     break;
                 case EVENT_NOTIFY_STATE_CHANGE:
                     sendStateChangedBroadcast((boolean) message.obj);
@@ -610,6 +629,13 @@ public class Terminal {
                 throw new IOException("OpenBasicChannel() failed");
             } else if (status[0] == SecureElementStatus.NO_SUCH_ELEMENT_ERROR) {
                 throw new NoSuchElementException("OpenBasicChannel() failed");
+            } else if (status[0] == SecureElementStatus.FAILED) {
+                Log.e(mTag, "OpenBasicChannel() failed with status FAILED");
+                throw new IOException("OpenBasicChannel() failed with status FAILED");
+            } else if (status[0] != SecureElementStatus.SUCCESS) {
+                Log.e(mTag, "OpenBasicChannel() failed with unknown status: " + status[0]);
+                throw new IOException("OpenBasicChannel() failed with unknown status: "
+                        + status[0]);
             }
 
             byte[] selectResponse = responseList.get(0);
@@ -708,16 +734,23 @@ public class Terminal {
                 }
             }
 
-            if (status[0] == SecureElementStatus.CHANNEL_NOT_AVAILABLE) {
+            if (status[0] == SecureElementStatus.FAILED) {
+                Log.e(mTag, "OpenLogicalChannel() failed with status FAILED");
+                throw new IOException("OpenLogicalChannel() failed with status FAILED");
+            } else if (status[0] == SecureElementStatus.CHANNEL_NOT_AVAILABLE) {
                 return null;
             } else if (status[0] == SecureElementStatus.UNSUPPORTED_OPERATION) {
                 throw new UnsupportedOperationException("OpenLogicalChannel() failed");
             } else if (status[0] == SecureElementStatus.IOERROR) {
-                throw new IOException("OpenLogicalChannel() failed");
+                throw new IOException("OpenLogicalChannel() failed due to IOERROR");
             } else if (status[0] == SecureElementStatus.NO_SUCH_ELEMENT_ERROR) {
                 throw new NoSuchElementException("OpenLogicalChannel() failed");
             }
-            if (responseArray[0].channelNumber <= 0 || status[0] != SecureElementStatus.SUCCESS) {
+
+            if (responseArray[0] == null || responseArray[0].channelNumber <= 0
+                    || status[0] != SecureElementStatus.SUCCESS) {
+                Log.e(mTag, "OpenLogicalChannel() failed or channelNumber <= 0, status: "
+                        + status[0]);
                 return null;
             }
             int channelNumber = responseArray[0].channelNumber;
