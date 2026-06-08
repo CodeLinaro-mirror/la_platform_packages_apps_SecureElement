@@ -21,9 +21,18 @@ license {
 genrule {
     name: "statslog-secure-element-java-gen",
     tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module secure_element"
-        + " --javaPackage com.android.se --javaClass SecureElementStatsLog",
+    cmd: "$(location stats-log-api-gen) --java $(out) --module secure_element" +
+        " --javaPackage com.android.se --javaClass SecureElementStatsLog",
     out: ["com/android/se/SecureElementStatsLog.java"],
+}
+
+java_genrule {
+    name: "secure_element_build_config",
+    out: ["com/android/se/BuildConfig.java"],
+    cmd: select(release_flag("RELEASE_NATIVE_OMAPI"), {
+        true: "echo 'package com.android.se; public class BuildConfig { public static final boolean DEFAULT_TO_JAVA = false; }' > $(out)",
+        default: "echo 'package com.android.se; public class BuildConfig { public static final boolean DEFAULT_TO_JAVA = true; }' > $(out)",
+    }),
 }
 
 android_app {
@@ -31,11 +40,20 @@ android_app {
     srcs: [
         "src/**/*.java",
         ":statslog-secure-element-java-gen",
+        ":secure_element_build_config",
     ],
     platform_apis: true,
     certificate: "platform",
-    static_libs: ["android.hardware.secure_element-V1.0-java",
-                  "android.hardware.secure_element-V1.1-java",
-                  "android.hardware.secure_element-V1.2-java",
-                  "android.hardware.secure_element-V1-java"],
+    static_libs: [
+        "android.hardware.secure_element-V1.0-java",
+        "android.hardware.secure_element-V1.1-java",
+        "android.hardware.secure_element-V1.2-java",
+        "android.hardware.secure_element-V1-java",
+    ],
+    required: select(release_flag("RELEASE_NATIVE_OMAPI"), {
+        true: [],
+        default: [
+            "omapi",
+        ],
+    }),
 }
