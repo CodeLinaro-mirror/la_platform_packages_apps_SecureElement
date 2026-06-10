@@ -22,19 +22,20 @@ import android.os.SystemClock;
 import android.se.omapi.ISecureElementReader;
 import android.se.omapi.ISecureElementService;
 
-import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Assert;
 import org.junit.Assume;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /**
- * Unit tests for verifying the asynchronous initialization of SecureElementService.
- * These tests ensure that the service correctly registers with the system and that
- * internal state synchronization (CountDownLatch) protects Binder calls from racing
- * with background hardware initialization.
+ * Unit tests for verifying the asynchronous initialization of SecureElementService. These tests
+ * ensure that the service correctly registers with the system and that internal state
+ * synchronization (CountDownLatch) protects Binder calls from racing with background hardware
+ * initialization.
  */
 @RunWith(AndroidJUnit4.class)
 public final class SecureElementAsyncInitTest {
@@ -43,8 +44,22 @@ public final class SecureElementAsyncInitTest {
     private static final int MAX_SERVICE_RETRIES = 100;
     private static final int RETRY_INTERVAL_MS = 100;
 
+    @Before
+    public void setUp() {
+        // Evaluate active backend exactly matching SecureElementService.java logic
+        String defaultBackend = com.android.se.BuildConfig.DEFAULT_TO_JAVA ? "java" : "rust";
+        String backend = android.os.SystemProperties.get("persist.sys.secure_element.backend");
+        if (backend == null || backend.isEmpty()) {
+            backend = defaultBackend;
+        }
+
+        // Skip this Java initialization test class if the system is running in Rust mode
+        Assume.assumeTrue("Skipping Java service unit tests in Rust mode", backend.equals("java"));
+    }
+
     private void restartService() {
-        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+        InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation()
                 .executeShellCommand("am force-stop com.android.se");
     }
 
@@ -77,7 +92,8 @@ public final class SecureElementAsyncInitTest {
         // This call must block on the internal CountDownLatch until background init is complete.
         String[] readers = service.getReaders();
 
-        Assume.assumeTrue("No Secure Element hardware detected; skipping",
+        Assume.assumeTrue(
+                "No Secure Element hardware detected; skipping",
                 readers != null && readers.length > 0);
     }
 
@@ -87,7 +103,8 @@ public final class SecureElementAsyncInitTest {
         ISecureElementService service = getService();
 
         String[] readerNames = service.getReaders();
-        Assume.assumeTrue("No readers found on this hardware; skipping",
+        Assume.assumeTrue(
+                "No readers found on this hardware; skipping",
                 readerNames != null && readerNames.length > 0);
 
         // Verify that individual reader lookup also waits for initialization.
@@ -102,16 +119,17 @@ public final class SecureElementAsyncInitTest {
         ISecureElementService service = getService();
 
         String[] readerNames = service.getReaders();
-        Assume.assumeTrue("No readers found on this hardware; skipping",
+        Assume.assumeTrue(
+                "No readers found on this hardware; skipping",
                 readerNames != null && readerNames.length > 0);
 
         // Verify that NFC security check also waits for background initialization.
         String targetName = readerNames[0];
-        byte[] aid = new byte[]{0x00, 0x00, 0x00, 0x00, 0x00};
-        String[] packages = new String[]{"com.android.se"};
+        byte[] aid = new byte[] {0x00, 0x00, 0x00, 0x00, 0x00};
+        String[] packages = new String[] {"com.android.se"};
         boolean[] allowed = service.isNfcEventAllowed(targetName, aid, packages, 0);
 
-        Assert.assertNotNull("NFC event allowance check should return a result after init",
-                allowed);
+        Assert.assertNotNull(
+                "NFC event allowance check should return a result after init", allowed);
     }
 }
