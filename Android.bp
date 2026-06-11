@@ -18,12 +18,12 @@ license {
     ],
 }
 
-genrule {
-    name: "statslog-secure-element-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module secure_element" +
-        " --javaPackage com.android.se --javaClass SecureElementStatsLog",
-    out: ["com/android/se/SecureElementStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-secure-element",
+    module_name: "secure_element",
+    package_name: "com.android.se",
+    class_name: "SecureElementStatsLog",
+    sdk_version: "system_current",
 }
 
 java_genrule {
@@ -39,7 +39,6 @@ android_app {
     name: "SecureElement",
     srcs: [
         "src/**/*.java",
-        ":statslog-secure-element-java-gen",
         ":secure_element_build_config",
     ],
     platform_apis: true,
@@ -49,6 +48,7 @@ android_app {
         "android.hardware.secure_element-V1.1-java",
         "android.hardware.secure_element-V1.2-java",
         "android.hardware.secure_element-V1-java",
+        "statslog-secure-element",
     ],
     required: select(release_flag("RELEASE_NATIVE_OMAPI"), {
         true: [],
