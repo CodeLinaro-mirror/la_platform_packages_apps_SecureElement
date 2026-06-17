@@ -75,9 +75,20 @@ public class HalRefDoParser {
     }
 
     private File getUuidMapConfigFile() {
-        // default file name: hal_uuid_map_config.xml
+        String sku = SystemProperties.get(PROP_PRODUCT_HARDWARE_SKU, "");
+        if (!sku.isEmpty()) {
+            File confFile = searchUuidMapConfigFile(sku);
+            if (confFile != null) {
+                return confFile;
+            }
+        }
+        // Fallback to "config"
+        return searchUuidMapConfigFile("config");
+    }
+
+    private File searchUuidMapConfigFile(String suffix) {
         String uuid_map_config_file_name = UUID_MAPPING_CONFIG_PREFIX
-                + SystemProperties.get(PROP_PRODUCT_HARDWARE_SKU, "config")
+                + suffix
                 + UUID_MAPPING_CONFIG_EXT;
         String uuid_map_config_path = null;
 
