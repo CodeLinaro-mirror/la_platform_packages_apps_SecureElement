@@ -169,6 +169,8 @@ public final class SecureElementService extends Service {
             if (!DumpUtils.checkDumpPermission(SecureElementService.this, mTag, writer)) return;
             waitForInitialization();
             synchronized (SecureElementService.this) {
+                writer.println("mSecureElementVintfEnabled: "
+                        + getResources().getBoolean(R.bool.secure_element_vintf_enabled));
                 for (Terminal terminal : mTerminals.values()) {
                     terminal.dump(writer);
                 }
