@@ -155,39 +155,41 @@ public class Terminal {
             };
 
     private void stateChange(boolean state, String reason) {
-        synchronized (mLock) {
-            Log.i(mTag, "OnStateChange:" + state + " reason:" + reason);
-            mIsConnected = state;
-            if (!state) {
-                if (mAccessControlEnforcer != null) {
-                    mAccessControlEnforcer.reset();
+        mHandler.post(() -> {
+            synchronized (mLock) {
+                Log.i(mTag, "OnStateChange:" + state + " reason:" + reason);
+                mIsConnected = state;
+                if (!state) {
+                    if (mAccessControlEnforcer != null) {
+                        mAccessControlEnforcer.reset();
+                    }
+                    SecureElementStatsLog.write(
+                            SecureElementStatsLog.SE_STATE_CHANGED,
+                            SecureElementStatsLog.SE_STATE_CHANGED__STATE__DISCONNECTED,
+                            reason,
+                            mName);
+                } else {
+                    // If any logical channel in use is in the channel list, it
+                    // should be closed because the access control enforcer
+                    // allowed to open it by checking the access rules retrieved
+                    // before. Now we are going to retrieve the rules again and
+                    // the new rules can be different from the previous ones.
+                    closeChannels();
+                    try {
+                        initializeAccessControl();
+                    } catch (Exception e) {
+                        // ignore
+                    }
+                    mDefaultApplicationSelectedOnBasicChannel = true;
+                    SecureElementStatsLog.write(
+                            SecureElementStatsLog.SE_STATE_CHANGED,
+                            SecureElementStatsLog.SE_STATE_CHANGED__STATE__CONNECTED,
+                            reason,
+                            mName);
                 }
-                SecureElementStatsLog.write(
-                        SecureElementStatsLog.SE_STATE_CHANGED,
-                        SecureElementStatsLog.SE_STATE_CHANGED__STATE__DISCONNECTED,
-                        reason,
-                        mName);
-            } else {
-                // If any logical channel in use is in the channel list, it should be closed
-                // because the access control enfocer allowed to open it by checking the access
-                // rules retrieved before. Now we are going to retrieve the rules again and
-                // the new rules can be different from the previous ones.
-                closeChannels();
-                try {
-                    initializeAccessControl();
-                } catch (Exception e) {
-                    // ignore
-                }
-                mDefaultApplicationSelectedOnBasicChannel = true;
-                SecureElementStatsLog.write(
-                        SecureElementStatsLog.SE_STATE_CHANGED,
-                        SecureElementStatsLog.SE_STATE_CHANGED__STATE__CONNECTED,
-                        reason,
-                        mName);
             }
-
-            mHandler.sendMessage(mHandler.obtainMessage(EVENT_NOTIFY_STATE_CHANGE, state));
-        }
+            sendStateChangedBroadcast(state);
+        });
     }
 
     private void sendStateChangedBroadcast(boolean state) {
