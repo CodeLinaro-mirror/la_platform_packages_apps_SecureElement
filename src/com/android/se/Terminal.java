@@ -23,6 +23,7 @@
 
 package com.android.se;
 
+
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -49,6 +50,8 @@ import android.se.omapi.ISecureElementSession;
 import android.se.omapi.SEService;
 import android.util.Log;
 
+import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.telephony.uicc.IccUtils;
 import com.android.se.SecureElementService.SecureElementSession;
 import com.android.se.internal.ByteArrayConverter;
 import com.android.se.security.AccessControlEnforcer;
@@ -96,25 +99,7 @@ public class Terminal {
     private static final String SECURE_ELEMENT_PRIVILEGED_OPERATION_PERMISSION =
             "android.permission.SECURE_ELEMENT_PRIVILEGED_OPERATION";
 
-    public static final byte[] ISD_R_AID =
-            new byte[] {
-                (byte) 0xA0,
-                (byte) 0x00,
-                (byte) 0x00,
-                (byte) 0x05,
-                (byte) 0x59,
-                (byte) 0x10,
-                (byte) 0x10,
-                (byte) 0xFF,
-                (byte) 0xFF,
-                (byte) 0xFF,
-                (byte) 0xFF,
-                (byte) 0x89,
-                (byte) 0x00,
-                (byte) 0x00,
-                (byte) 0x01,
-                (byte) 0x00,
-            };
+
 
     private ISecureElementHalCallback.Stub mHalCallback =
             new ISecureElementHalCallback.Stub() {
@@ -1035,10 +1020,10 @@ public class Terminal {
             appCertHashes.add(uuid);
         }
 
-        // Check carrier privilege when AID is not ISD-R
+        // Check carrier privilege when AID is not ISD-R, ARA-M, ARA-D, ISD, or DEFAULT
         if (packageName != null
                 && getName().startsWith(SecureElementService.UICC_TERMINAL)
-                && !Arrays.equals(aid, ISD_R_AID)) {
+                && !IccUtils.isRestrictedAid(aid)) {
             try {
                 PackageManager pm = mContext.getPackageManager();
                 if (pm != null) {
@@ -1111,6 +1096,11 @@ public class Terminal {
 
     public AccessControlEnforcer getAccessControlEnforcer() {
         return mAccessControlEnforcer;
+    }
+
+    @VisibleForTesting
+    void setAccessControlEnforcerForTest(AccessControlEnforcer enforcer) {
+        mAccessControlEnforcer = enforcer;
     }
 
     public Context getContext() {
