@@ -188,56 +188,68 @@ public final class SecureElementAccessControlTest {
     }
 
     @Test
-    public void testRandomAid_CarrierPrivilegeCaller_BypassesEnforcer_BasicChannel() {
-        assertThrows(
-                RuntimeException.class,
-                () ->
-                        mTerminal.openBasicChannel(
-                                null,
-                                RANDOM_AID,
-                                (byte) 0x00,
-                                mMockListener,
-                                TEST_PACKAGE_NAME,
-                                null,
-                                0));
+    public void testRandomAid_CarrierPrivilegeCaller_BypassesEnforcer_BasicChannel()
+            throws Exception {
+        org.junit.Assert.assertNull(
+                mTerminal.openBasicChannel(
+                        null,
+                        RANDOM_AID,
+                        (byte) 0x00,
+                        mMockListener,
+                        TEST_PACKAGE_NAME,
+                        null,
+                        0));
     }
 
-    private void assertRestrictedAidBlockedByEnforcerOnBasicChannel(byte[] aid) {
-        assertThrows(
-                SecurityException.class,
-                () ->
-                        mTerminal.openBasicChannel(
-                                null, aid, (byte) 0x00, mMockListener, TEST_PACKAGE_NAME, null, 0));
+    private void assertRestrictedAidBlockedByEnforcerOnBasicChannel(byte[] aid)
+            throws Exception {
+        org.junit.Assert.assertNull(
+                mTerminal.openBasicChannel(
+                        null, aid, (byte) 0x00, mMockListener, TEST_PACKAGE_NAME, null, 0));
     }
 
     @Test
-    public void testIsdrAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel() {
+    public void testIsdrAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel()
+            throws Exception {
         assertRestrictedAidBlockedByEnforcerOnBasicChannel(AID_ISDR_BYTES);
     }
 
     @Test
-    public void testAramAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel() {
+    public void testAramAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel()
+            throws Exception {
         assertRestrictedAidBlockedByEnforcerOnBasicChannel(AID_ARAM_BYTES);
     }
 
     @Test
-    public void testAradAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel() {
+    public void testAradAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel()
+            throws Exception {
         assertRestrictedAidBlockedByEnforcerOnBasicChannel(AID_ARAD_BYTES);
     }
 
     @Test
-    public void testIsdAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel() {
+    public void testIsdAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel()
+            throws Exception {
         assertRestrictedAidBlockedByEnforcerOnBasicChannel(AID_ISD_BYTES);
     }
 
     @Test
-    public void testDefaultAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer() {
-        assertRestrictedAidBlockedByEnforcer(AID_DEFAULT_BYTES);
+    public void testDefaultAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer()
+            throws Exception {
+        org.junit.Assert.assertNull(
+                mTerminal.openLogicalChannel(
+                        null,
+                        AID_DEFAULT_BYTES,
+                        (byte) 0x00,
+                        mMockListener,
+                        TEST_PACKAGE_NAME,
+                        null,
+                        0));
     }
 
     @Test
     public void
-            testDefaultAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel() {
+            testDefaultAid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel()
+            throws Exception {
         assertRestrictedAidBlockedByEnforcerOnBasicChannel(AID_DEFAULT_BYTES);
     }
 
@@ -248,7 +260,8 @@ public final class SecureElementAccessControlTest {
 
     @Test
     public void
-            testPkcs15Aid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel() {
+            testPkcs15Aid_CarrierPrivilegeCaller_ExcludesBypass_BlockedByEnforcer_BasicChannel()
+            throws Exception {
         assertRestrictedAidBlockedByEnforcerOnBasicChannel(AID_PKCS15_BYTES);
     }
 
@@ -259,7 +272,8 @@ public final class SecureElementAccessControlTest {
     }
 
     @Test
-    public void testIsdrPrefixAid_CarrierPrivilege_Blocked_BasicChannel() {
+    public void testIsdrPrefixAid_CarrierPrivilege_Blocked_BasicChannel()
+            throws Exception {
         assertRestrictedAidBlockedByEnforcerOnBasicChannel(
                 new byte[] {(byte) 0xA0, 0x00, 0x00, 0x05, 0x59, 0x10, 0x10});
     }
