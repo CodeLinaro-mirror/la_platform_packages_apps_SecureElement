@@ -26,12 +26,18 @@ java_stats_log_library {
     sdk_version: "system_current",
 }
 
+// Disable Java fallback default when global RELEASE_NATIVE_OMAPI
+// or any target-isolated flag (e.g. RELEASE_NATIVE_OMAPI_{SOMETHING}) is enabled.
 java_genrule {
     name: "secure_element_build_config",
     out: ["com/android/se/BuildConfig.java"],
-    cmd: select(release_flag("RELEASE_NATIVE_OMAPI"), {
-        true: "echo 'package com.android.se; public class BuildConfig { public static final boolean DEFAULT_TO_JAVA = false; }' > $(out)",
-        default: "echo 'package com.android.se; public class BuildConfig { public static final boolean DEFAULT_TO_JAVA = true; }' > $(out)",
+    cmd: select((
+        release_flag("RELEASE_NATIVE_OMAPI"),
+        release_flag("RELEASE_NATIVE_OMAPI_CUTTLEFISH"),
+    ), {
+        (true, default): "echo 'package com.android.se; public class BuildConfig { public static final boolean DEFAULT_TO_JAVA = false; }' > $(out)",
+        (default, true): "echo 'package com.android.se; public class BuildConfig { public static final boolean DEFAULT_TO_JAVA = false; }' > $(out)",
+        (default, default): "echo 'package com.android.se; public class BuildConfig { public static final boolean DEFAULT_TO_JAVA = true; }' > $(out)",
     }),
 }
 
@@ -50,9 +56,13 @@ android_app {
         "android.hardware.secure_element-V1-java",
         "statslog-secure-element",
     ],
-    required: select(release_flag("RELEASE_NATIVE_OMAPI"), {
-        true: [],
-        default: [
+    required: select((
+        release_flag("RELEASE_NATIVE_OMAPI"),
+        release_flag("RELEASE_NATIVE_OMAPI_CUTTLEFISH"),
+    ), {
+        (true, default): [],
+        (default, true): [],
+        (default, default): [
             "omapi",
         ],
     }),
