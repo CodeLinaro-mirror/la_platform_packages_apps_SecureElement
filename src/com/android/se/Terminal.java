@@ -580,8 +580,8 @@ public class Terminal {
                     Arrays.toString(uuid));
         }
         try {
-            // For application without privilege permission or carrier privilege,
-            // openBasicChannel with UICC terminals should be rejected.
+            // For application without privilege permission, openBasicChannel with UICC
+            // terminals should be rejected.
             if (packageName != null || uuid != null) {
                 channelAccess = setUpChannelAccess(aid, packageName, uuid, pid, true);
             }
@@ -1020,10 +1020,22 @@ public class Terminal {
             appCertHashes.add(uuid);
         }
 
-        // Check carrier privilege when AID is not ISD-R, ARA-M, ARA-D, ISD, or DEFAULT
-        if (packageName != null
-                && getName().startsWith(SecureElementService.UICC_TERMINAL)
-                && !IccUtils.isRestrictedAid(aid)) {
+        if (packageName != null && getName().startsWith(SecureElementService.UICC_TERMINAL)) {
+            if (isBasicChannel) {
+                // Basic channel is categorically banned for all installable apps via OMAPI.
+                throw new MissingResourceException(
+                        "openBasicChannel is not allowed for UICC.", "", "");
+            } else if (IccUtils.isRestrictedAid(aid)) {
+                // Block all callers (including Carrier Apps) from telecom restricted AIDs
+                if (aid == null || aid.length == 0) {
+                    // Preserve legacy behavior by having Terminal intercepts UOE and returns
+                    // null instead of crashing.
+                    throw new UnsupportedOperationException(
+                            "null/empty aid is not accepted in UICC terminal.");
+                }
+                throw new SecurityException("Restricted AID is not allowed in UICC terminal.");
+            }
+
             try {
                 PackageManager pm = mContext.getPackageManager();
                 if (pm != null) {
@@ -1039,13 +1051,6 @@ public class Terminal {
                 Log.e(mTag, "checkCarrierPrivilege(): packageInfo is not found. ");
             } catch (Exception e) {
                 Log.e(mTag, "checkCarrierPrivilege() Exception: " + e.getMessage());
-            }
-            if (isBasicChannel) {
-                throw new MissingResourceException("openBasicChannel is not allowed.", "", "");
-            } else if (aid == null) {
-                // openLogicalChannel with null aid is only allowed for privilege applications
-                throw new UnsupportedOperationException(
-                        "null aid is not accepted in UICC terminal.");
             }
         }
 
