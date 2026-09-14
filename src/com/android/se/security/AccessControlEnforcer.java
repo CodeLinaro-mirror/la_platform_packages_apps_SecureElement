@@ -353,13 +353,22 @@ public class AccessControlEnforcer {
     /** Returns hashes of certificate chain for one package. */
     public List<byte[]> getAppCertHashes(String packageName)
             throws NoSuchAlgorithmException, AccessControlException {
+        return getAppCertHashes(mPackageManager, packageName);
+    }
+
+    /** Returns hashes of certificate chain for one package using the provided PackageManager. */
+    public List<byte[]> getAppCertHashes(PackageManager pm, String packageName)
+            throws NoSuchAlgorithmException, AccessControlException {
+        if (pm == null) {
+            throw new AccessControlException("PackageManager is null");
+        }
         if (packageName == null || packageName.length() == 0) {
             throw new AccessControlException("Package Name not defined");
         }
         PackageInfo foundPkgInfo;
         try {
             foundPkgInfo =
-                    mPackageManager.getPackageInfo(
+                    pm.getPackageInfo(
                             packageName, PackageManager.GET_SIGNING_CERTIFICATES);
         } catch (NameNotFoundException ne) {
             throw new AccessControlException("Package does not exist");

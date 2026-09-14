@@ -909,12 +909,12 @@ public class Terminal {
             Log.i(mTag, "isNfcEventAllowed: No access rules for checking.");
             return null;
         }
-        mAccessControlEnforcer.setPackageManager(packageManager);
 
         List<List<byte[]>> allAppCertHashes = new ArrayList<>(packageNames.length);
         for (String packageName : packageNames) {
             try {
-                allAppCertHashes.add(mAccessControlEnforcer.getAppCertHashes(packageName));
+                allAppCertHashes.add(
+                        mAccessControlEnforcer.getAppCertHashes(packageManager, packageName));
             } catch (Exception e) {
                 Log.e(
                         mTag,
@@ -1006,12 +1006,12 @@ public class Terminal {
             // It is too much to check the refresh tag in this case.
             checkRefreshTag = false;
         }
-        mAccessControlEnforcer.setPackageManager(mContext.getPackageManager());
+        PackageManager pm = getPackageManagerForCallingUid();
 
         List<byte[]> appCertHashes = null;
         if (packageName != null) {
             try {
-                appCertHashes = mAccessControlEnforcer.getAppCertHashes(packageName);
+                appCertHashes = mAccessControlEnforcer.getAppCertHashes(pm, packageName);
             } catch (Exception e) {
                 Log.e(mTag, "setUpChannelAccess: Failed to get cert hash: " + e.getMessage());
             }
@@ -1037,7 +1037,6 @@ public class Terminal {
             }
 
             try {
-                PackageManager pm = mContext.getPackageManager();
                 if (pm != null) {
                     PackageInfo pkgInfo = pm.getPackageInfo(packageName, 0);
                     // Do not check the refresh tag for carrier privilege
@@ -1069,6 +1068,20 @@ public class Terminal {
         }
     }
 
+    private PackageManager getPackageManagerForUid(int uid) {
+        UserHandle user = UserHandle.getUserHandleForUid(uid);
+        try {
+            return mContext.createContextAsUser(user, /*flags=*/ 0).getPackageManager();
+        } catch (Exception e) {
+            Log.e(mTag, "Failed to get PackageManager for user " + user, e);
+            return mContext.getPackageManager();
+        }
+    }
+
+    private PackageManager getPackageManagerForCallingUid() {
+        return getPackageManagerForUid(Binder.getCallingUid());
+    }
+
     /** Initializes the Access Control for this Terminal */
     private synchronized void initializeAccessControl()
             throws IOException, MissingResourceException {
@@ -1091,7 +1104,7 @@ public class Terminal {
 
     /** Checks if Secure Element Privilege permission exists for the given package */
     private boolean isPrivilegedApplication(String packageName) {
-        PackageManager pm = mContext.getPackageManager();
+        PackageManager pm = getPackageManagerForCallingUid();
         if (pm != null) {
             return (pm.checkPermission(SECURE_ELEMENT_PRIVILEGED_OPERATION_PERMISSION, packageName)
                     == PackageManager.PERMISSION_GRANTED);
@@ -1114,6 +1127,9 @@ public class Terminal {
 
     /** Checks if Carrier Privilege exists for the given package */
     public boolean checkCarrierPrivilegeRules(PackageInfo pInfo) {
+        if (pInfo == null) {
+            return false;
+        }
         boolean checkRefreshTag = true;
         if (mAccessControlEnforcer == null || mAccessControlEnforcer.isNoRuleFound()) {
             try {
@@ -1123,11 +1139,14 @@ public class Terminal {
             }
             checkRefreshTag = false;
         }
-        mAccessControlEnforcer.setPackageManager(mContext.getPackageManager());
+        PackageManager pm =
+                pInfo.applicationInfo != null
+                        ? getPackageManagerForUid(pInfo.applicationInfo.uid)
+                        : mContext.getPackageManager();
 
         List<byte[]> appCertHashes = null;
         try {
-            appCertHashes = mAccessControlEnforcer.getAppCertHashes(pInfo.packageName);
+            appCertHashes = mAccessControlEnforcer.getAppCertHashes(pm, pInfo.packageName);
         } catch (Exception e) {
             Log.e(mTag, "checkCarrierPrivilegeRules: Failed to get cert hash: " + e.getMessage());
             return false;
