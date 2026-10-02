@@ -23,16 +23,21 @@ import static com.android.internal.telephony.uicc.UiccConstants.AID_ISDR_BYTES;
 import static com.android.internal.telephony.uicc.UiccConstants.AID_ISD_BYTES;
 import static com.android.internal.telephony.uicc.UiccConstants.AID_PKCS15_BYTES;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyByte;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageManager.NameNotFoundException;
 import android.hardware.secure_element.ISecureElement;
+import android.os.Process;
+import android.os.UserHandle;
 import android.se.omapi.ISecureElementListener;
 import android.test.mock.MockPackageManager;
 
@@ -58,10 +63,13 @@ public final class SecureElementAccessControlTest {
     private static final String TEST_PACKAGE_NAME = "com.example.carrier";
 
     private Terminal mTerminal;
+    private TestContext mTestContext;
     private ISecureElementListener mMockListener;
 
     private static final class TestContext extends ContextWrapper {
         private final PackageManager mPm;
+        private UserHandle mLastCreatedUser = null;
+
         TestContext(PackageManager pm) {
             super(InstrumentationRegistry.getInstrumentation().getTargetContext());
             mPm = pm;
@@ -70,11 +78,29 @@ public final class SecureElementAccessControlTest {
         public PackageManager getPackageManager() {
             return mPm;
         }
+        @Override
+        public Context createContextAsUser(UserHandle user, int flags) {
+            mLastCreatedUser = user;
+            return this;
+        }
+        UserHandle getLastCreatedUser() {
+            return mLastCreatedUser;
+        }
     }
 
     private static final class TestPackageManager extends MockPackageManager {
+        private boolean mThrowNameNotFound = false;
+
+        void setThrowNameNotFound(boolean throwNameNotFound) {
+            mThrowNameNotFound = throwNameNotFound;
+        }
+
         @Override
-        public PackageInfo getPackageInfo(String packageName, int flags) {
+        public PackageInfo getPackageInfo(String packageName, int flags)
+                throws NameNotFoundException {
+            if (mThrowNameNotFound) {
+                throw new NameNotFoundException("Package not found in test");
+            }
             PackageInfo info = new PackageInfo();
             info.packageName = packageName;
             return info;
@@ -108,6 +134,10 @@ public final class SecureElementAccessControlTest {
             return list;
         }
         @Override
+        public List<byte[]> getAppCertHashes(PackageManager pm, String packageName) {
+            return getAppCertHashes(packageName);
+        }
+        @Override
         public ChannelAccess getAccessRule(byte[] aid, List<byte[]> hashes) {
             throw new AccessControlException("Blocked by test enforcer");
         }
@@ -121,9 +151,9 @@ public final class SecureElementAccessControlTest {
     @Before
     public void setUp() throws Exception {
         TestPackageManager testPm = new TestPackageManager();
-        TestContext testContext = new TestContext(testPm);
+        mTestContext = new TestContext(testPm);
 
-        mTerminal = new Terminal(SecureElementService.UICC_TERMINAL + "1", testContext);
+        mTerminal = new Terminal(SecureElementService.UICC_TERMINAL + "1", mTestContext);
         mMockListener = mock(ISecureElementListener.class);
 
         Field isConnectedField = Terminal.class.getDeclaredField("mIsConnected");
@@ -140,7 +170,6 @@ public final class SecureElementAccessControlTest {
         halField.set(mTerminal, mockHal);
 
         TestAccessControlEnforcer testEnforcer = new TestAccessControlEnforcer(mTerminal);
-        testEnforcer.setPackageManager(testPm);
         mTerminal.setAccessControlEnforcerForTest(testEnforcer);
     }
 
@@ -276,5 +305,52 @@ public final class SecureElementAccessControlTest {
             throws Exception {
         assertRestrictedAidBlockedByEnforcerOnBasicChannel(
                 new byte[] {(byte) 0xA0, 0x00, 0x00, 0x05, 0x59, 0x10, 0x10});
+    }
+
+    @Test
+    public void testGetAppCertHashes_NullPackageManager_ThrowsException() {
+        AccessControlEnforcer enforcer = new AccessControlEnforcer(mTerminal);
+        assertThrows(
+                AccessControlException.class,
+                () -> enforcer.getAppCertHashes(null, TEST_PACKAGE_NAME));
+    }
+
+    @Test
+    public void testGetAppCertHashes_NullOrEmptyPackageName_ThrowsException() {
+        AccessControlEnforcer enforcer = new AccessControlEnforcer(mTerminal);
+        TestPackageManager testPm = new TestPackageManager();
+        assertThrows(
+                AccessControlException.class,
+                () -> enforcer.getAppCertHashes(testPm, null));
+        assertThrows(
+                AccessControlException.class,
+                () -> enforcer.getAppCertHashes(testPm, ""));
+    }
+
+    @Test
+    public void testGetAppCertHashes_PackageNotFound_ThrowsException() {
+        AccessControlEnforcer enforcer = new AccessControlEnforcer(mTerminal);
+        TestPackageManager testPm = new TestPackageManager();
+        testPm.setThrowNameNotFound(true);
+
+        assertThrows(
+                AccessControlException.class,
+                () -> enforcer.getAppCertHashes(testPm, "com.nonexistent.package"));
+    }
+
+    @Test
+    public void testOpenLogicalChannel_ResolvesCallingUserContext() {
+        assertThrows(
+                RuntimeException.class,
+                () ->
+                        mTerminal.openLogicalChannel(
+                                null,
+                                RANDOM_AID,
+                                (byte) 0x00,
+                                mMockListener,
+                                TEST_PACKAGE_NAME,
+                                null,
+                                0));
+        assertEquals(Process.myUserHandle(), mTestContext.getLastCreatedUser());
     }
 }
